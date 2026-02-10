@@ -1,0 +1,50 @@
+# Hedgehog configuration file
+# Copy to ~/.hedgehog/config.toml and edit as needed.
+
+[daemon]
+pid_file = "~/.hedgehog/hedgehog.pid"
+db_path  = "~/.hedgehog/jobs.db"
+# Log level: debug, info, warn, error
+log_level = "info"
+
+[telegram]
+# Bot token from @BotFather
+token = "BOT_TOKEN_HERE"
+# Telegram user IDs allowed to interact with the bot
+allowed_users = [123456789]
+
+[defaults]
+# Default agent: claude, codex, gemini
+agent = "claude"
+# Default security level: safe, work, yolo
+level = "work"
+# Default working directory for agent runs
+work_dir = "~/projects"
+
+[agents.claude]
+binary  = "claude"
+enabled = true
+
+[agents.codex]
+binary  = "codex"
+enabled = true
+
+[agents.gemini]
+binary  = "gemini"
+enabled = true
+
+[security]
+# Directories where agents are permitted to operate
+allowed_dirs = ["~/projects"]
+
+# Commands matching any of these regex patterns will be blocked
+blocked_patterns = [
+    "rm -rf /",
+    "rm -rf ~",
+    "push --force.*main",
+    "push --force.*master",
+    "> /dev/",
+    "chmod 777",
+    "curl.*\\| bash",
+    "wget.*\\| sh",
+]
