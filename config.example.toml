@@ -1,5 +1,6 @@
-# Hedgehog configuration file
-# Copy to ~/.hedgehog/config.toml and edit as needed.
+# Hedgehog configuration
+# Run `hedgehog config init` for interactive setup.
+# Or copy this file to ~/.hedgehog/config.toml and edit manually.
 
 [daemon]
 pid_file = "~/.hedgehog/hedgehog.pid"
@@ -9,17 +10,18 @@ log_level = "info"
 
 [telegram]
 # Bot token from @BotFather
-token = "BOT_TOKEN_HERE"
-# Telegram user IDs allowed to interact with the bot
-allowed_users = [123456789]
+token = ""
+# Telegram user IDs allowed to interact with the bot (empty = open access)
+allowed_users = []
 
 [defaults]
 # Default agent: claude, codex, gemini
 agent = "claude"
 # Default security level: safe, work, yolo
 level = "work"
-# Default working directory for agent runs
-work_dir = "~/projects"
+
+# Working directory is always the CWD where `hedgehog start` is launched.
+# No need to configure it — just cd to your project and run hedgehog start.
 
 [agents.claude]
 binary  = "claude"
@@ -34,9 +36,6 @@ binary  = "gemini"
 enabled = true
 
 [security]
-# Directories where agents are permitted to operate
-allowed_dirs = ["~/projects"]
-
 # Commands matching any of these regex patterns will be blocked
 blocked_patterns = [
     "rm -rf /",

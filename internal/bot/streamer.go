@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/job"
+	"github.com/lubluniky/hedgehog/internal/job"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )

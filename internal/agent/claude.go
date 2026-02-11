@@ -92,7 +92,7 @@ func (a *ClaudeAgent) binary() string {
 }
 
 func (a *ClaudeAgent) buildArgs(opts RunOpts) []string {
-	args := []string{"-p", opts.Prompt, "--output-format", "stream-json"}
+	args := []string{"-p", opts.Prompt, "--output-format", "stream-json", "--verbose"}
 
 	if opts.SessionID != "" {
 		args = append(args, "--resume", opts.SessionID)
@@ -111,7 +111,13 @@ func (a *ClaudeAgent) buildArgs(opts RunOpts) []string {
 }
 
 // parseClaudeLine attempts to parse a single JSON line from Claude's
-// stream-json output and converts it into an Event.
+// stream-json --verbose output and converts it into an Event.
+//
+// Real format (observed):
+//
+//	{"type":"system","subtype":"init",...}
+//	{"type":"assistant","message":{"content":[{"type":"text","text":"..."}],...},...}
+//	{"type":"result","result":"full text here","total_cost_usd":0.02,...}
 func parseClaudeLine(line string) (Event, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -120,24 +126,28 @@ func parseClaudeLine(line string) (Event, bool) {
 
 	raw := json.RawMessage(line)
 
-	// Try to determine the event type from the JSON structure.
 	var envelope struct {
-		Type    string `json:"type"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
-		Delta struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"delta"`
-		Result struct {
-			Type    string `json:"type"`
+		Type string `json:"type"`
+
+		// "assistant" events wrap content inside "message".
+		Message struct {
 			Content []struct {
 				Type string `json:"type"`
 				Text string `json:"text"`
 			} `json:"content"`
-		} `json:"result"`
+		} `json:"message"`
+
+		// "content_block_delta" streaming events.
+		Delta struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"delta"`
+
+		// "result" has the final text as a plain string.
+		Result json.RawMessage `json:"result"`
+
+		// cost info (useful for /limits later)
+		TotalCostUSD float64 `json:"total_cost_usd"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return Event{}, false
@@ -145,12 +155,14 @@ func parseClaudeLine(line string) (Event, bool) {
 
 	switch envelope.Type {
 	case "assistant":
-		// Complete assistant message with content blocks.
+		// Complete assistant message: message.content[].text
 		var texts []string
-		for _, c := range envelope.Content {
+		for _, c := range envelope.Message.Content {
 			switch c.Type {
 			case "text":
-				texts = append(texts, c.Text)
+				if c.Text != "" {
+					texts = append(texts, c.Text)
+				}
 			case "tool_use":
 				return Event{Type: EventToolUse, Raw: raw}, true
 			}
@@ -168,19 +180,19 @@ func parseClaudeLine(line string) (Event, bool) {
 		}
 
 	case "result":
-		// Final result message.
-		var texts []string
-		for _, c := range envelope.Result.Content {
-			if c.Type == "text" {
-				texts = append(texts, c.Text)
+		// Result field can be a string or null.
+		if len(envelope.Result) > 0 && string(envelope.Result) != "null" {
+			var resultStr string
+			if err := json.Unmarshal(envelope.Result, &resultStr); err == nil && resultStr != "" {
+				return Event{Type: EventText, Content: resultStr, Raw: raw}, true
 			}
-		}
-		if len(texts) > 0 {
-			return Event{Type: EventText, Content: strings.Join(texts, "\n"), Raw: raw}, true
 		}
 
 	case "error":
 		return Event{Type: EventError, Raw: raw}, true
+
+	case "system":
+		// Init event — skip silently.
 	}
 
 	return Event{}, false

@@ -34,9 +34,8 @@ type TelegramConfig struct {
 
 // DefaultsConfig provides default values for job submission.
 type DefaultsConfig struct {
-	Agent   string `mapstructure:"agent"`
-	Level   string `mapstructure:"level"`
-	WorkDir string `mapstructure:"work_dir"`
+	Agent string `mapstructure:"agent"`
+	Level string `mapstructure:"level"`
 }
 
 // AgentsConfig holds per-agent binary configuration.
@@ -54,8 +53,20 @@ type AgentEntry struct {
 
 // SecurityConfig defines security constraints for agent execution.
 type SecurityConfig struct {
-	AllowedDirs     []string `mapstructure:"allowed_dirs"`
 	BlockedPatterns []string `mapstructure:"blocked_patterns"`
+}
+
+// FilePath returns the path to the config file. If cfgFile is provided it's
+// used directly; otherwise falls back to ~/.hedgehog/config.toml.
+func FilePath(cfgFile string) (string, error) {
+	if cfgFile != "" {
+		return expandPath(cfgFile)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".hedgehog", "config.toml"), nil
 }
 
 // Load reads configuration from the given path (or the default location)
@@ -114,16 +125,6 @@ func expandPaths(cfg *Config) error {
 	cfg.Daemon.DbPath, err = expandPath(cfg.Daemon.DbPath)
 	if err != nil {
 		return err
-	}
-	cfg.Defaults.WorkDir, err = expandPath(cfg.Defaults.WorkDir)
-	if err != nil {
-		return err
-	}
-	for i, d := range cfg.Security.AllowedDirs {
-		cfg.Security.AllowedDirs[i], err = expandPath(d)
-		if err != nil {
-			return err
-		}
 	}
 	return nil
 }

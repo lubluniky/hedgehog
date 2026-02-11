@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 	"github.com/spf13/cobra"

@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 )

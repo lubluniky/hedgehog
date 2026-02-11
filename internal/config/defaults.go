@@ -16,7 +16,6 @@ func setDefaults(v *viper.Viper) {
 	// Defaults
 	v.SetDefault("defaults.agent", "claude")
 	v.SetDefault("defaults.level", "work")
-	v.SetDefault("defaults.work_dir", "~/projects")
 
 	// Agents
 	v.SetDefault("agents.claude.binary", "claude")
@@ -27,7 +26,6 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("agents.gemini.enabled", true)
 
 	// Security
-	v.SetDefault("security.allowed_dirs", []string{"~/projects"})
 	v.SetDefault("security.blocked_patterns", []string{
 		`rm -rf /`,
 		`rm -rf ~`,

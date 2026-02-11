@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/agent"
 	_ "modernc.org/sqlite"
 )
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/job"
+	"github.com/lubluniky/hedgehog/internal/job"
 )
 
 const (

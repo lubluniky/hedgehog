@@ -1,6 +1,6 @@
 package main
 
-import "github.com/borkiss/hedgehog/cmd"
+import "github.com/lubluniky/hedgehog/cmd"
 
 func main() {
 	cmd.Execute()

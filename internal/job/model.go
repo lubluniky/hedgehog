@@ -5,7 +5,7 @@ package job
 import (
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/agent"
 )
 
 // Status represents the lifecycle state of a job.

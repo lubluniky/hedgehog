@@ -54,6 +54,22 @@ func (r *Registry) Available() []Agent {
 	return out
 }
 
+// NewAgentByName creates a fresh Agent instance by name.
+// Unlike Registry.Get(), this always returns a new instance safe for
+// concurrent use (important for parallel council invocations).
+func NewAgentByName(name string) (Agent, error) {
+	switch name {
+	case "claude":
+		return NewClaudeAgent(), nil
+	case "codex":
+		return NewCodexAgent(), nil
+	case "gemini":
+		return NewGeminiAgent(), nil
+	default:
+		return nil, fmt.Errorf("unknown agent: %q", name)
+	}
+}
+
 // All returns every registered agent regardless of availability.
 func (r *Registry) All() []Agent {
 	r.mu.RLock()

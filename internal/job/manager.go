@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/agent"
 	"github.com/google/uuid"
 )
 

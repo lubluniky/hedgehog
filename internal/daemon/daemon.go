@@ -6,13 +6,15 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
-	"github.com/borkiss/hedgehog/internal/agent"
-	"github.com/borkiss/hedgehog/internal/bot"
-	"github.com/borkiss/hedgehog/internal/config"
-	"github.com/borkiss/hedgehog/internal/job"
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/bot"
+	"github.com/lubluniky/hedgehog/internal/config"
+	"github.com/lubluniky/hedgehog/internal/job"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/charmbracelet/lipgloss"
 	clog "github.com/charmbracelet/log"
 )
@@ -24,6 +26,7 @@ type Daemon struct {
 	registry *agent.Registry
 	store    *job.Store
 	manager  *job.Manager
+	workDir  string
 	log      *clog.Logger
 }
 
@@ -80,11 +83,18 @@ func NewDaemon(cfg *config.Config) (*Daemon, error) {
 
 	manager := job.NewManager(store, &registryAdapter{r: registry})
 
+	// Working directory = where the daemon was launched.
+	workDir, err := os.Getwd()
+	if err != nil {
+		return nil, fmt.Errorf("getting working directory: %w", err)
+	}
+
 	return &Daemon{
 		cfg:      cfg,
 		registry: registry,
 		store:    store,
 		manager:  manager,
+		workDir:  workDir,
 		log:      logger,
 	}, nil
 }
@@ -99,17 +109,19 @@ func (d *Daemon) Registry() *agent.Registry {
 	return d.registry
 }
 
-// Start runs the daemon until the context is cancelled. It prints the
-// startup banner, shows agent availability, optionally starts the Telegram
-// bot, and blocks until a signal arrives.
+// Start runs the daemon until the context is cancelled.
 func (d *Daemon) Start(ctx context.Context) error {
 	fmt.Println(ui.Banner())
 	fmt.Println()
 
 	d.printAgentStatus()
+	d.printLoginWarnings()
+
+	fmt.Println(ui.RenderKeyValue("  Work dir", d.workDir))
+	fmt.Println()
 
 	if d.cfg.Telegram.Token != "" && d.cfg.Telegram.Token != "BOT_TOKEN_HERE" {
-		tgBot, err := bot.New(d.cfg, d.manager)
+		tgBot, err := bot.New(d.cfg, d.manager, d.workDir)
 		if err != nil {
 			d.log.Error("failed to create Telegram bot", "err", err)
 		} else {
@@ -123,15 +135,13 @@ func (d *Daemon) Start(ctx context.Context) error {
 	d.log.Info("daemon started", "db", d.cfg.Daemon.DbPath)
 	fmt.Println()
 
-	// Block until context is cancelled (signal handler or manual stop).
 	<-ctx.Done()
 
 	d.log.Info("shutting down...")
 	return d.Shutdown()
 }
 
-// Shutdown cleanly stops the daemon, cancelling all running jobs and
-// closing the database.
+// Shutdown cleanly stops the daemon.
 func (d *Daemon) Shutdown() error {
 	return d.manager.Close()
 }
@@ -171,4 +181,54 @@ func (d *Daemon) printAgentStatus() {
 		fmt.Printf("    %s  %s\n", a.style.Render(fmt.Sprintf("%-8s", a.name)), status)
 	}
 	fmt.Println()
+}
+
+// printLoginWarnings checks if enabled agents are logged in and prints loud
+// warnings for those that aren't.
+func (d *Daemon) printLoginWarnings() {
+	type loginInfo struct {
+		name    string
+		style   lipgloss.Style
+		enabled bool
+		binary  string
+		hint    string
+	}
+
+	agents := []loginInfo{
+		{"claude", ui.ClaudeStyle, d.cfg.Agents.Claude.Enabled, d.cfg.Agents.Claude.Binary, "claude auth login"},
+		{"codex", ui.CodexStyle, d.cfg.Agents.Codex.Enabled, d.cfg.Agents.Codex.Binary, "codex auth login  (or set CODEX_API_KEY)"},
+		{"gemini", ui.GeminiStyle, d.cfg.Agents.Gemini.Enabled, d.cfg.Agents.Gemini.Binary, "gemini auth login (or use gcloud auth)"},
+	}
+
+	var warnings []string
+	for _, a := range agents {
+		if !a.enabled {
+			continue
+		}
+		if _, err := exec.LookPath(a.binary); err != nil {
+			warnings = append(warnings, fmt.Sprintf("    %s  %s",
+				a.style.Render(fmt.Sprintf("%-8s", a.name)),
+				ui.Muted.Render("→  "+a.hint),
+			))
+		}
+	}
+
+	if len(warnings) > 0 {
+		box := lipgloss.NewStyle().
+			BorderStyle(lipgloss.RoundedBorder()).
+			BorderForeground(ui.RunningColor).
+			Padding(0, 1).
+			MarginLeft(2)
+
+		var content strings.Builder
+		content.WriteString(ui.Warning.Render("  LOGIN REQUIRED") + "\n")
+		content.WriteString(ui.Muted.Render("  The following agents are not installed or not in PATH:") + "\n\n")
+		for _, w := range warnings {
+			content.WriteString(w + "\n")
+		}
+		content.WriteString("\n" + ui.Muted.Render("  Install & authenticate before sending tasks."))
+
+		fmt.Println(box.Render(content.String()))
+		fmt.Println()
+	}
 }

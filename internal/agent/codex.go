@@ -96,7 +96,14 @@ func (a *CodexAgent) buildArgs(opts RunOpts) []string {
 	return args
 }
 
-// parseCodexLine parses a single JSON line from Codex CLI output.
+// parseCodexLine parses a single JSON line from Codex CLI --json output.
+//
+// Real format (observed):
+//
+//	{"type":"thread.started","thread_id":"..."}
+//	{"type":"turn.started"}
+//	{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"4"}}
+//	{"type":"turn.completed","usage":{...}}
 func parseCodexLine(line string) (Event, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -106,46 +113,36 @@ func parseCodexLine(line string) (Event, bool) {
 	raw := json.RawMessage(line)
 
 	var envelope struct {
-		Type    string `json:"type"`
-		Content string `json:"content"`
-		Text    string `json:"text"`
-		Message struct {
-			Content string `json:"content"`
-		} `json:"message"`
+		Type string `json:"type"`
+		Item struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+			Name string `json:"name"`
+		} `json:"item"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return Event{}, false
 	}
 
 	switch envelope.Type {
-	case "message":
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Message.Content
-		}
-		if content != "" {
-			return Event{Type: EventText, Content: content, Raw: raw}, true
+	case "item.completed":
+		switch envelope.Item.Type {
+		case "agent_message":
+			if envelope.Item.Text != "" {
+				return Event{Type: EventText, Content: envelope.Item.Text, Raw: raw}, true
+			}
+		case "tool_call", "function_call":
+			return Event{Type: EventToolUse, Raw: raw}, true
 		}
 
-	case "tool_use", "function_call":
-		return Event{Type: EventToolUse, Raw: raw}, true
+	case "turn.completed":
+		// End of turn — we'll get EventDone from process exit.
 
 	case "error":
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Text
-		}
-		return Event{Type: EventError, Content: content, Raw: raw}, true
+		return Event{Type: EventError, Content: envelope.Item.Text, Raw: raw}, true
 
-	default:
-		// Try to extract any text content from unknown types.
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Text
-		}
-		if content != "" {
-			return Event{Type: EventText, Content: content, Raw: raw}, true
-		}
+	case "thread.started", "turn.started":
+		// Skip lifecycle events.
 	}
 
 	return Event{}, false

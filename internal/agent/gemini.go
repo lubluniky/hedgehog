@@ -79,18 +79,24 @@ func (a *GeminiAgent) binary() string {
 }
 
 func (a *GeminiAgent) buildArgs(opts RunOpts) []string {
-	args := []string{"--non-interactive", "--output-format", "ndjson"}
+	args := []string{"-p", opts.Prompt, "--output-format", "stream-json"}
 
 	if opts.Level == LevelWork || opts.Level == LevelYolo {
 		args = append(args, "--yolo")
 	}
 
-	args = append(args, opts.Prompt)
 	args = append(args, opts.ExtraArgs...)
 	return args
 }
 
-// parseGeminiLine parses a single NDJSON line from Gemini CLI output.
+// parseGeminiLine parses a single JSON line from Gemini CLI --output-format stream-json.
+//
+// Real format (observed):
+//
+//	{"type":"init","session_id":"...","model":"auto-gemini-3"}
+//	{"type":"message","role":"user","content":"2+2"}
+//	{"type":"message","role":"assistant","content":"4","delta":true}
+//	{"type":"result","status":"success","stats":{...}}
 func parseGeminiLine(line string) (Event, bool) {
 	line = strings.TrimSpace(line)
 	if line == "" {
@@ -101,63 +107,29 @@ func parseGeminiLine(line string) (Event, bool) {
 
 	var envelope struct {
 		Type    string `json:"type"`
+		Role    string `json:"role"`
 		Content string `json:"content"`
-		Text    string `json:"text"`
-		Parts   []struct {
-			Text string `json:"text"`
-		} `json:"parts"`
+		Status  string `json:"status"`
+		Delta   bool   `json:"delta"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return Event{}, false
 	}
 
 	switch envelope.Type {
-	case "text", "response":
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Text
-		}
-		if content == "" {
-			var parts []string
-			for _, p := range envelope.Parts {
-				if p.Text != "" {
-					parts = append(parts, p.Text)
-				}
-			}
-			content = strings.Join(parts, "\n")
-		}
-		if content != "" {
-			return Event{Type: EventText, Content: content, Raw: raw}, true
+	case "message":
+		if envelope.Role == "assistant" && envelope.Content != "" {
+			return Event{Type: EventText, Content: envelope.Content, Raw: raw}, true
 		}
 
-	case "tool_use", "function_call":
-		return Event{Type: EventToolUse, Raw: raw}, true
+	case "result":
+		// End of execution — we'll get EventDone from process exit.
 
 	case "error":
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Text
-		}
-		return Event{Type: EventError, Content: content, Raw: raw}, true
+		return Event{Type: EventError, Content: envelope.Content, Raw: raw}, true
 
-	default:
-		// Best-effort extraction for unknown types.
-		content := envelope.Content
-		if content == "" {
-			content = envelope.Text
-		}
-		if content == "" {
-			var parts []string
-			for _, p := range envelope.Parts {
-				if p.Text != "" {
-					parts = append(parts, p.Text)
-				}
-			}
-			content = strings.Join(parts, "\n")
-		}
-		if content != "" {
-			return Event{Type: EventText, Content: content, Raw: raw}, true
-		}
+	case "init":
+		// Session init — skip silently.
 	}
 
 	return Event{}, false

@@ -3,21 +3,26 @@ package bot
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"strings"
 
-	"github.com/borkiss/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/agent"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
 
 // registerHandlers sets up all command and callback handlers on the bot.
 func (hb *Bot) registerHandlers(b *bot.Bot) {
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/start", bot.MatchTypeCommand, hb.handleStart)
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/help", bot.MatchTypeCommand, hb.handleHelp)
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/run", bot.MatchTypeCommand, hb.handleRun)
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/status", bot.MatchTypeCommand, hb.handleStatus)
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/output", bot.MatchTypeCommand, hb.handleOutput)
-	b.RegisterHandler(bot.HandlerTypeMessageText, "/stop", bot.MatchTypeCommand, hb.handleStop)
+	// go-telegram/bot MatchTypeCommand strips the leading "/" before comparing,
+	// so patterns must be bare command names without the slash.
+	b.RegisterHandler(bot.HandlerTypeMessageText, "start", bot.MatchTypeCommand, hb.handleStart)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "help", bot.MatchTypeCommand, hb.handleHelp)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "run", bot.MatchTypeCommand, hb.handleRun)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "status", bot.MatchTypeCommand, hb.handleStatus)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "output", bot.MatchTypeCommand, hb.handleOutput)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "stop", bot.MatchTypeCommand, hb.handleStop)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "limits", bot.MatchTypeCommand, hb.handleLimits)
+	b.RegisterHandler(bot.HandlerTypeMessageText, "config", bot.MatchTypeCommand, hb.handleConfig)
 
 	// Callback query handlers for inline keyboards.
 	b.RegisterHandlerMatchFunc(matchCallbackPrefix(cbPrefixStop), hb.handleStopCallback)
@@ -36,6 +41,8 @@ Commands:
 /status               — List recent jobs
 /output <job_id>      — View job output
 /stop <job_id>        — Cancel a running job
+/limits               — Show usage limits for all agents
+/config               — Show/change defaults
 /help                 — Show this help
 
 You can combine flags: /run -yolo -codex fix all bugs
@@ -88,8 +95,6 @@ func (hb *Bot) handleRun(ctx context.Context, b *bot.Bot, update *models.Update)
 		return
 	}
 
-	// If we have a session to resume, update the job (this is informational;
-	// the agent runner uses it if provided).
 	_ = sessionID // SessionID is set during Submit via RunOpts; for now we log it.
 
 	header := FormatStreamHeader(j)
@@ -185,6 +190,137 @@ func (hb *Bot) handleStop(ctx context.Context, b *bot.Bot, update *models.Update
 	})
 }
 
+// handleLimits checks usage/version for each enabled agent and reports status.
+func (hb *Bot) handleLimits(ctx context.Context, b *bot.Bot, update *models.Update) {
+	chatID := update.Message.Chat.ID
+
+	var sb strings.Builder
+	sb.WriteString("Agent Limits & Status\n")
+	sb.WriteString("─────────────────────\n\n")
+
+	type agentCheck struct {
+		name    string
+		enabled bool
+		binary  string
+		args    []string
+	}
+
+	checks := []agentCheck{
+		{"Claude Code", hb.cfg.Agents.Claude.Enabled, hb.cfg.Agents.Claude.Binary, []string{"--version"}},
+		{"Codex CLI", hb.cfg.Agents.Codex.Enabled, hb.cfg.Agents.Codex.Binary, []string{"--version"}},
+		{"Gemini CLI", hb.cfg.Agents.Gemini.Enabled, hb.cfg.Agents.Gemini.Binary, []string{"--version"}},
+	}
+
+	for _, c := range checks {
+		if !c.enabled {
+			sb.WriteString(fmt.Sprintf("[~] %s: disabled\n", c.name))
+			continue
+		}
+
+		if _, err := exec.LookPath(c.binary); err != nil {
+			sb.WriteString(fmt.Sprintf("[!] %s: not installed\n", c.name))
+			continue
+		}
+
+		// Run version check.
+		out, err := exec.CommandContext(ctx, c.binary, c.args...).CombinedOutput()
+		if err != nil {
+			sb.WriteString(fmt.Sprintf("[!] %s: error (%s)\n", c.name, strings.TrimSpace(string(out))))
+			continue
+		}
+
+		version := strings.TrimSpace(string(out))
+		if len(version) > 100 {
+			version = version[:100] + "..."
+		}
+		sb.WriteString(fmt.Sprintf("[+] %s: %s\n", c.name, version))
+	}
+
+	sb.WriteString(fmt.Sprintf("\nWork dir: %s\n", hb.workDir))
+	sb.WriteString(fmt.Sprintf("Default: %s / %s\n", hb.defaultAgent, hb.defaultLevel))
+
+	_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+		ChatID: chatID,
+		Text:   sb.String(),
+	})
+}
+
+// handleConfig shows or modifies runtime defaults.
+// /config — show current
+// /config agent claude — change default agent
+// /config level yolo — change default level
+func (hb *Bot) handleConfig(ctx context.Context, b *bot.Bot, update *models.Update) {
+	chatID := update.Message.Chat.ID
+	parts := strings.Fields(update.Message.Text)
+
+	// /config — show current settings.
+	if len(parts) < 3 {
+		text := fmt.Sprintf("Current Configuration\n"+
+			"─────────────────────\n\n"+
+			"Default agent: %s\n"+
+			"Default level: %s\n"+
+			"Work dir: %s\n\n"+
+			"Agents:\n"+
+			"  Claude: enabled=%v\n"+
+			"  Codex:  enabled=%v\n"+
+			"  Gemini: enabled=%v\n\n"+
+			"Change with:\n"+
+			"/config agent <claude|codex|gemini>\n"+
+			"/config level <safe|work|yolo>",
+			hb.defaultAgent, hb.defaultLevel, hb.workDir,
+			hb.cfg.Agents.Claude.Enabled,
+			hb.cfg.Agents.Codex.Enabled,
+			hb.cfg.Agents.Gemini.Enabled,
+		)
+		_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+			ChatID: chatID,
+			Text:   text,
+		})
+		return
+	}
+
+	key := strings.ToLower(parts[1])
+	val := strings.ToLower(parts[2])
+
+	switch key {
+	case "agent":
+		switch val {
+		case "claude", "codex", "gemini":
+			hb.defaultAgent = val
+			_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+				ChatID: chatID,
+				Text:   fmt.Sprintf("[+] Default agent changed to: %s", val),
+			})
+		default:
+			_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+				ChatID: chatID,
+				Text:   "[!] Agent must be: claude, codex, or gemini",
+			})
+		}
+
+	case "level":
+		switch val {
+		case "safe", "work", "yolo":
+			hb.defaultLevel = val
+			_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+				ChatID: chatID,
+				Text:   fmt.Sprintf("[+] Default level changed to: %s", val),
+			})
+		default:
+			_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+				ChatID: chatID,
+				Text:   "[!] Level must be: safe, work, or yolo",
+			})
+		}
+
+	default:
+		_, _ = b.SendMessage(ctx, &bot.SendMessageParams{
+			ChatID: chatID,
+			Text:   "[!] Unknown config key. Use: /config agent <name> or /config level <level>",
+		})
+	}
+}
+
 func (hb *Bot) handleStopCallback(ctx context.Context, b *bot.Bot, update *models.Update) {
 	if update.CallbackQuery == nil {
 		return
@@ -214,7 +350,6 @@ func matchCallbackPrefix(prefix string) bot.MatchFunc {
 }
 
 // parseRunCommand extracts agent name, level, and prompt from a /run command.
-// Flags are optional: -safe, -work, -yolo, -claude, -codex, -gemini.
 func parseRunCommand(text, defaultAgent, defaultLevel string) (agentName, level, prompt string) {
 	agentName = defaultAgent
 	level = defaultLevel

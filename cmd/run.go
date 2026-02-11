@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/borkiss/hedgehog/internal/agent"
-	"github.com/borkiss/hedgehog/internal/config"
-	"github.com/borkiss/hedgehog/internal/security"
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/agent"
+	"github.com/lubluniky/hedgehog/internal/config"
+	"github.com/lubluniky/hedgehog/internal/security"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/spf13/cobra"
 )
@@ -25,7 +25,7 @@ var (
 var runCmd = &cobra.Command{
 	Use:   "run <prompt>",
 	Short: "Run an AI agent with a prompt",
-	Long:  "Execute an AI agent (Claude, Codex, or Gemini) with the given prompt.",
+	Long:  "Execute an AI agent (Claude, Codex, or Gemini) with the given prompt.\nBy default, uses the current working directory.",
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		prompt := strings.Join(args, " ")
@@ -42,20 +42,18 @@ var runCmd = &cobra.Command{
 		if !cmd.Flags().Changed("level") {
 			runLevel = cfg.Defaults.Level
 		}
+
+		// Working directory: use --dir if set, otherwise CWD.
 		if !cmd.Flags().Changed("dir") {
-			runDir = cfg.Defaults.WorkDir
-		}
-
-		// Resolve working directory to absolute path.
-		absDir, err := filepath.Abs(runDir)
-		if err != nil {
-			return fmt.Errorf("resolving work dir: %w", err)
-		}
-		runDir = absDir
-
-		// Validate working directory against security config.
-		if err := security.ValidateWorkDir(runDir, cfg.Security.AllowedDirs); err != nil {
-			return err
+			runDir, err = os.Getwd()
+			if err != nil {
+				return fmt.Errorf("getting current directory: %w", err)
+			}
+		} else {
+			runDir, err = filepath.Abs(runDir)
+			if err != nil {
+				return fmt.Errorf("resolving work dir: %w", err)
+			}
 		}
 
 		// Check prompt against blocked patterns.
@@ -74,7 +72,7 @@ var runCmd = &cobra.Command{
 			return err
 		}
 		if !ag.IsAvailable() {
-			return fmt.Errorf("agent %q binary not found in PATH", runAgent)
+			return fmt.Errorf("agent %q binary not found in PATH — run the login command first", runAgent)
 		}
 
 		// Print header.
@@ -161,7 +159,7 @@ var runCmd = &cobra.Command{
 func init() {
 	runCmd.Flags().StringVarP(&runAgent, "agent", "a", "claude", "agent to use (claude/codex/gemini)")
 	runCmd.Flags().StringVarP(&runLevel, "level", "l", "work", "security level (safe/work/yolo)")
-	runCmd.Flags().StringVarP(&runDir, "dir", "d", ".", "working directory for the agent")
+	runCmd.Flags().StringVarP(&runDir, "dir", "d", ".", "working directory (default: current dir)")
 
 	rootCmd.AddCommand(runCmd)
 }

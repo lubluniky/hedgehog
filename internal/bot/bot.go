@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/borkiss/hedgehog/internal/config"
-	"github.com/borkiss/hedgehog/internal/job"
+	"github.com/lubluniky/hedgehog/internal/config"
+	"github.com/lubluniky/hedgehog/internal/job"
 	"github.com/go-telegram/bot"
 	"github.com/go-telegram/bot/models"
 )
 
 // Bot wraps the Telegram bot with hedgehog-specific state.
 type Bot struct {
-	tg   *bot.Bot
-	cfg  *config.Config
+	tg     *bot.Bot
+	cfg    *config.Config
 	jobMgr *job.Manager
 
 	defaultAgent string
@@ -27,8 +27,8 @@ type Bot struct {
 }
 
 // New creates a new Telegram bot wired to the given config and job manager.
-// It validates that a Telegram token is configured.
-func New(cfg *config.Config, jobMgr *job.Manager) (*Bot, error) {
+// workDir is the directory where the daemon was launched (CWD).
+func New(cfg *config.Config, jobMgr *job.Manager, workDir string) (*Bot, error) {
 	if cfg.Telegram.Token == "" {
 		return nil, fmt.Errorf("telegram.token is not configured")
 	}
@@ -38,7 +38,7 @@ func New(cfg *config.Config, jobMgr *job.Manager) (*Bot, error) {
 		jobMgr:       jobMgr,
 		defaultAgent: cfg.Defaults.Agent,
 		defaultLevel: cfg.Defaults.Level,
-		workDir:      cfg.Defaults.WorkDir,
+		workDir:      workDir,
 		messageJobs:  make(map[int]string),
 	}
 
@@ -68,8 +68,22 @@ func New(cfg *config.Config, jobMgr *job.Manager) (*Bot, error) {
 	return hb, nil
 }
 
-// Start begins polling for Telegram updates. It blocks until ctx is cancelled.
+// Start registers commands in the Telegram menu and begins polling for updates.
+// It blocks until ctx is cancelled.
 func (hb *Bot) Start(ctx context.Context) {
+	// Register commands in the Telegram menu.
+	hb.tg.SetMyCommands(ctx, &bot.SetMyCommandsParams{
+		Commands: []models.BotCommand{
+			{Command: "run", Description: "Run a task with an AI agent"},
+			{Command: "status", Description: "List recent jobs"},
+			{Command: "output", Description: "View job output"},
+			{Command: "stop", Description: "Cancel a running job"},
+			{Command: "limits", Description: "Show agent status and limits"},
+			{Command: "config", Description: "Show or change defaults"},
+			{Command: "help", Description: "Show help"},
+		},
+	})
+
 	hb.tg.Start(ctx)
 }
 

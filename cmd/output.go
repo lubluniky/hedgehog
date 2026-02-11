@@ -3,9 +3,9 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/borkiss/hedgehog/internal/config"
-	"github.com/borkiss/hedgehog/internal/job"
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/config"
+	"github.com/lubluniky/hedgehog/internal/job"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/spf13/cobra"
 )
 

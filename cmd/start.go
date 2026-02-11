@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/borkiss/hedgehog/internal/config"
-	"github.com/borkiss/hedgehog/internal/daemon"
-	"github.com/borkiss/hedgehog/internal/ui"
+	"github.com/lubluniky/hedgehog/internal/config"
+	"github.com/lubluniky/hedgehog/internal/daemon"
+	"github.com/lubluniky/hedgehog/internal/ui"
 	"github.com/spf13/cobra"
 )
 
